@@ -1,0 +1,8 @@
+requests
+python-dotenv
+beautifulsoup4
+fastapi
+uvicorn[standard]
+celery[redis]
+pandas
+openpyxl

@@ -1,0 +1,56 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+.env/
+.venv/
+env/
+
+# Environment variables
+.env
+.env.*
+
+# Logs
+*.log
+data/logs/
+
+# Output files
+data/output/
+
+# Input files (optional - if not needed in repo)
+data/input/
+
+# VS Code / IDE
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build files
+build/
+dist/
+*.egg-info/
+
+# Docker
+*.pid
+*.sock
+
+# Redis dump
+dump.rdb
+
+# Celery beat schedule
+celerybeat-schedule
+
+# Jupyter Notebook
+.ipynb_checkpoints/

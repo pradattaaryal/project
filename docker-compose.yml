@@ -1,0 +1,29 @@
+services:
+  fastapi:
+    build: .
+    container_name: fastapi_app
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - redis
+
+  celery_worker:
+    build: .
+    container_name: celery_worker
+    command: celery -A src.celery_app.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7
+    container_name: redis
+    ports:
+      - "6379:6379"
