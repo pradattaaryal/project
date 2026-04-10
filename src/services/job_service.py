@@ -14,6 +14,35 @@ def _is_no_result_error(message: str | None) -> bool:
     return "hasn't returned any results" in normalized or "no results" in normalized
 
 
+def _normalize_serpapi_location(location: str | None) -> str | None:
+    """
+    Map labels the Google Jobs engine rejects to broader geo strings SerpAPI accepts:
+    English \"… Ward\", \"Metro City Subward\" (e.g. Sapporo City Chuo Ward), etc.
+    """
+    if not location:
+        return None
+    s = location.strip()
+    if not s:
+        return None
+
+    work = s
+    had_ward = bool(re.search(r"\bward\s*$", work, flags=re.I))
+    if had_ward:
+        work = re.sub(r"\s*,?\s*ward\s*$", "", work, flags=re.I).strip()
+
+    # e.g. "Sapporo City Chuo" or "Sapporo City Chuo, Japan" -> "Sapporo, Japan"
+    m_city = re.match(r"^(.+?)\s+City\s+.+$", work, flags=re.I)
+    if m_city:
+        metro = m_city.group(1).strip()
+        if metro:
+            return f"{metro}, Japan"
+
+    if had_ward and work:
+        return f"{work}, Japan"
+
+    return work
+
+
 def fetch_jobs_api(limit=10, query=None, location=None, retries=3):
     """
     Fetch Google Jobs from SerpAPI.
@@ -31,6 +60,8 @@ def fetch_jobs_api(limit=10, query=None, location=None, retries=3):
 def _fetch_jobs_serpapi(limit=10, query=None, location=None, retries=3):
     if not settings.SERPAPI_KEY:
         raise Exception("SERPAPI_KEY is missing in environment")
+
+    location = _normalize_serpapi_location(location)
 
     base_params = {
         "engine": "google_jobs",

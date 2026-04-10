@@ -177,6 +177,42 @@ def _validate_records(df: pd.DataFrame) -> ValidationResult:
     return ValidationResult(valid_records=valid, skipped_records=skipped)
 
 
+def _build_validation_log_records(
+    df: pd.DataFrame,
+    validation: ValidationResult,
+) -> list[dict[str, Any]]:
+    skipped_lookup: dict[tuple[str | None, str, str], str] = {}
+    for record in validation.skipped_records:
+        key = (
+            record.get("store_id"),
+            str(record.get("store_name", "")).strip(),
+            str(record.get("city_ward_name", "")).strip(),
+        )
+        skipped_lookup[key] = str(record.get("reason", "")).strip() or "skipped"
+
+    rows: list[dict[str, Any]] = []
+    for _, raw_row in df.iterrows():
+        store_id = str(raw_row.get("store_id", "")).strip() or None
+        store_name = str(raw_row.get("store_name", "")).strip()
+        city_ward_name = str(raw_row.get("city_ward_name", "")).strip()
+        key = (store_id, store_name, city_ward_name)
+        reason = skipped_lookup.get(key)
+        rows.append(
+            {
+                "store_id": store_id,
+                "store_name": store_name,
+                "city_ward_name": city_ward_name,
+                "business_type": raw_row.get("business_type"),
+                "corporate_number": raw_row.get("corporate_number"),
+                "store_name_jp": str(raw_row.get("store_name_jp", "")).strip() or None,
+                "city_ward_name_jp": str(raw_row.get("city_ward_name_jp", "")).strip() or None,
+                "validation_status": "skipped" if reason else "valid",
+                "validation_reason": reason or "",
+            }
+        )
+    return rows
+
+
 def run_monthly_acquisition(
     input_path: str | None = None,
     pages: int = 1,
@@ -197,6 +233,7 @@ def run_monthly_acquisition(
 
     rows: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
+    processing_logs: list[dict[str, Any]] = []
     now = datetime.now(timezone.utc).isoformat()
     requests_made = 0
     store_success_count = 0
@@ -219,8 +256,10 @@ def run_monthly_acquisition(
         try:
             jobs: list[dict[str, Any]] = []
             used_query = base_query
+            attempted_queries: list[str] = []
             for variant in query_variants:
                 requests_made += 1
+                attempted_queries.append(variant)
                 jobs = fetch_jobs_api(
                     limit=max(1, limit_per_query * max(1, pages)),
                     query=variant,
@@ -233,6 +272,19 @@ def run_monthly_acquisition(
 
             if not jobs:
                 store_no_result_count += 1
+                processing_logs.append(
+                    {
+                        "store_id": record["store_id"],
+                        "store_name": record["store_name"],
+                        "city_ward_name": record["city_ward_name"],
+                        "status": "no_result",
+                        "attempted_query_count": len(attempted_queries),
+                        "attempted_queries": " | ".join(attempted_queries),
+                        "matched_query": None,
+                        "jobs_found": 0,
+                        "error": "",
+                    }
+                )
                 rows.append(
                     {
                         "store_id": record["store_id"],
@@ -250,6 +302,19 @@ def run_monthly_acquisition(
                 continue
 
             store_success_count += 1
+            processing_logs.append(
+                {
+                    "store_id": record["store_id"],
+                    "store_name": record["store_name"],
+                    "city_ward_name": record["city_ward_name"],
+                    "status": "success",
+                    "attempted_query_count": len(attempted_queries),
+                    "attempted_queries": " | ".join(attempted_queries),
+                    "matched_query": used_query,
+                    "jobs_found": len(jobs),
+                    "error": "",
+                }
+            )
             for job in jobs:
                 rows.append(
                     {
@@ -275,6 +340,19 @@ def run_monthly_acquisition(
                     "error": str(exc),
                 }
             )
+            processing_logs.append(
+                {
+                    "store_id": record["store_id"],
+                    "store_name": record["store_name"],
+                    "city_ward_name": record["city_ward_name"],
+                    "status": "error",
+                    "attempted_query_count": len(attempted_queries),
+                    "attempted_queries": " | ".join(attempted_queries),
+                    "matched_query": None,
+                    "jobs_found": 0,
+                    "error": str(exc),
+                }
+            )
             rows.append(
                 {
                     "store_id": record["store_id"],
@@ -297,9 +375,11 @@ def run_monthly_acquisition(
     summary_path = output_dir / f"summary_{stamp}.xlsx"
 
     result_df = pd.DataFrame(rows)
+    validation_log_df = pd.DataFrame(_build_validation_log_records(df, validation))
+    error_log_df = pd.DataFrame(processing_logs)
     result_df.to_csv(output_csv_path, index=False, encoding="utf-8-sig")
-    pd.DataFrame(validation.skipped_records).to_csv(validation_log_path, index=False, encoding="utf-8-sig")
-    pd.DataFrame(errors).to_csv(error_log_path, index=False, encoding="utf-8-sig")
+    validation_log_df.to_csv(validation_log_path, index=False, encoding="utf-8-sig")
+    error_log_df.to_csv(error_log_path, index=False, encoding="utf-8-sig")
 
     media_counter = Counter([v for v in result_df.get("media_name", []).tolist() if v]) if not result_df.empty else Counter()
 
@@ -320,7 +400,7 @@ def run_monthly_acquisition(
     with pd.ExcelWriter(summary_path, engine="openpyxl") as writer:
         summary_df.to_excel(writer, sheet_name="summary", index=False)
         media_df.to_excel(writer, sheet_name="media_counts", index=False)
-        pd.DataFrame(errors).to_excel(writer, sheet_name="errors", index=False)
+        error_log_df.to_excel(writer, sheet_name="errors", index=False)
 
     success_rate = 0.0
     if validation.valid_records:

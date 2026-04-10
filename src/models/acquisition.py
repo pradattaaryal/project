@@ -7,6 +7,10 @@ class AcquisitionRunRequest(BaseModel):
     limit_per_query: int = Field(default=20, ge=1, le=100, description="Maximum jobs to extract per query")
 
 
+class AcquisitionEnqueueResponse(BaseModel):
+    task_id: str
+
+
 class AcquisitionRunResponse(BaseModel):
     input_path: str
     output_csv: str

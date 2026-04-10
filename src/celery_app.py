@@ -1,11 +1,24 @@
+import os
+import socket
+
 from celery import Celery
 from src.services.acquisition_service import run_monthly_acquisition
 
 # Define Celery app with Redis as broker and backend
+default_redis_host = "redis"
+try:
+    socket.gethostbyname(default_redis_host)
+    default_broker = f"redis://{default_redis_host}:6379/0"
+except OSError:
+    # Local dev (outside docker-compose network)
+    default_broker = "redis://localhost:6379/0"
+
+broker_url = os.getenv("CELERY_BROKER_URL", default_broker)
+result_backend = os.getenv("CELERY_RESULT_BACKEND", broker_url)
 celery_app = Celery(
     "worker",
-    broker="redis://redis:6379/0",
-    backend="redis://redis:6379/0"
+    broker=broker_url,
+    backend=result_backend,
 )
 
 

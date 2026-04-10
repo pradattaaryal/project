@@ -27,3 +27,12 @@ services:
     container_name: redis
     ports:
       - "6379:6379"
+
+  flower:
+      image: mher/flower
+      container_name: celery_flower
+      command: celery flower --broker=redis://redis:6379/0
+      ports:
+        - "5555:5555"
+      depends_on:
+        - redis
